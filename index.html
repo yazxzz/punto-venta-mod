@@ -26,6 +26,8 @@ button:focus-visible,.btn:focus-within,input:focus-visible{outline:3px solid var
 .pri{background:var(--pri);color:var(--priink);border:0}
 .ghost{background:transparent}
 .danger{color:var(--bad)}
+select{font:inherit;font-size:17px;width:100%;min-height:50px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+input:disabled{opacity:.6}
 input{font:inherit;font-size:17px;width:100%;min-height:50px;padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 label.f{display:block;font-size:14px;color:var(--mut);margin:12px 0 4px}
 .row{display:flex;gap:10px;align-items:center}
@@ -161,6 +163,10 @@ textarea{font:13px/1.4 ui-monospace,monospace;width:100%;min-height:160px;paddin
     <div class="scanbox" style="margin:0"><div class="btn" style="pointer-events:none;width:100%;min-height:56px">Foto o cámara</div><input type="file" class="pscan" accept="image/*" aria-label="Elegir foto del código para registrar producto"></div>
   </div>
   <div class="status" id="pStatus">Escanea un código para registrar un producto nuevo o editar uno existente.</div>
+  <div class="row" style="margin:14px 0 10px;align-items:baseline"><h2 style="margin:0">Grupos</h2><button id="newGroup" style="flex:none">Nuevo grupo</button></div>
+  <p class="note" style="margin:0 2px 10px">Un grupo tiene un nombre y un precio, por ejemplo "Nex Mix 350 ml" a $35. Los productos que metas al grupo usan su precio.</p>
+  <div class="list" id="groups"></div>
+  <h2>Productos</h2>
   <div class="row" style="margin-bottom:12px">
     <input id="pq" type="search" placeholder="Buscar producto" aria-label="Buscar producto">
     <button id="newProd" class="pri" style="flex:none">Nuevo</button>
@@ -183,18 +189,14 @@ textarea{font:13px/1.4 ui-monospace,monospace;width:100%;min-height:160px;paddin
   <form id="fProd" method="dialog">
     <h3 id="dProdT">Producto nuevo</h3>
     <div class="note" id="dProdMsg" style="margin:0"></div>
-    <label class="f" for="pCode">Códigos de barras (puedes poner varios, por ejemplo cada sabor)</label>
-    <div class="chips" id="codeList"></div>
-    <div class="row"><input id="pCode" inputmode="numeric" autocomplete="off" placeholder="Escribe o escanea"><button type="button" id="pCodeAdd" style="flex:none">+</button><div class="scanbox" style="margin:0;flex:none"><div class="btn" style="pointer-events:none">Escanear</div><input type="file" id="dScan" accept="image/*" capture="environment" aria-label="Escanear código"></div><button type="button" class="liveBtn" data-mode="dialog" hidden style="flex:none">Escanear</button></div>
+    <label class="f" for="pCode">Código de barras (opcional)</label>
+    <div class="row"><input id="pCode" inputmode="numeric" autocomplete="off" placeholder="Escribe o escanea"><div class="scanbox" style="margin:0;flex:none"><div class="btn" style="pointer-events:none">Escanear</div><input type="file" id="dScan" accept="image/*" capture="environment" aria-label="Escanear código"></div><button type="button" class="liveBtn" data-mode="dialog" hidden style="flex:none">Escanear</button></div>
     <label class="f" for="pName">Nombre</label>
     <input id="pName" required autocomplete="off" placeholder="Ej. Victoria 1.2 L">
-    <label class="f" for="pPrice">Precio (MXN)</label>
+    <label class="f" for="pGroup">Grupo</label>
+    <select id="pGroup"></select>
+    <label class="f" for="pPrice" id="pPriceL">Precio (MXN)</label>
     <input id="pPrice" required type="number" inputmode="decimal" step="0.5" min="0" placeholder="0.00">
-    <div id="joinBox" hidden>
-      <label class="f" for="joinQ">¿Es otra variante de un producto que ya tienes? Agrégale este código</label>
-      <input id="joinQ" type="search" autocomplete="off" placeholder="Buscar, ej. Nex Mix">
-      <div class="list" id="joinRes" style="margin-top:6px" hidden></div>
-    </div>
     <div class="acts">
       <button type="button" id="pCancel">Cancelar</button>
       <button type="submit" class="pri" id="pSave">Guardar</button>
@@ -221,6 +223,19 @@ textarea{font:13px/1.4 ui-monospace,monospace;width:100%;min-height:160px;paddin
   <h3 id="cT">¿Seguro?</h3>
   <p id="cMsg" style="margin:6px 0 0"></p>
   <div class="acts"><button id="cNo">Cancelar</button><button id="cYes" class="pri">Sí</button></div>
+</dialog>
+
+<dialog id="dGroup">
+  <form id="fGroup" method="dialog">
+    <h3 id="gT">Grupo nuevo</h3>
+    <label class="f" for="gName">Nombre del grupo</label>
+    <input id="gName" required autocomplete="off" placeholder="Ej. Nex Mix 350 ml">
+    <label class="f" for="gPrice">Precio para todo el grupo (MXN)</label>
+    <input id="gPrice" required type="number" inputmode="decimal" step="0.5" min="0" placeholder="0.00">
+    <div class="note" id="gMembers" style="margin:12px 0 0"></div>
+    <div class="acts"><button type="button" id="gCancel">Cancelar</button><button type="submit" class="pri">Guardar</button></div>
+    <button type="button" id="gDel" class="ghost danger" style="width:100%;margin-top:10px" hidden>Eliminar grupo</button>
+  </form>
 </dialog>
 
 <dialog id="dLive" class="live" aria-label="Escáner">
@@ -251,16 +266,29 @@ const norm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''
 const LS={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 let products=LS.get('pos.products',{});   // id -> {id,code,name,price,upd,del}
 let sales=LS.get('pos.sales',{});         // id -> {id,ts,items,total,paid,upd,del}
+let groups=LS.get('pos.groups',{});       // id -> {id,name,price,upd,del}
 let cart=LS.get('pos.cart',[]);           // [{pid,code,name,price,qty}]
 let db=null,uid=null;
 const path=(kind,id)=>'data/users/'+uid+'/lists/'+kind+(id?'/'+id:'');
 function persist(kind,obj){
-  if(kind==='products'){products[obj.id]=obj;LS.set('pos.products',products)}
-  else{sales[obj.id]=obj;LS.set('pos.sales',sales)}
+  const store={products,sales,groups}[kind];store[obj.id]=obj;LS.set('pos.'+kind,store);
   if(db&&uid) db.doc(path(kind,obj.id)).set(obj).catch(()=>{});
 }
 const saveCart=()=>LS.set('pos.cart',cart);
+function migrateCodes(){
+  for(const p of Object.values(products)){
+    if(p.del||!p.codes||p.codes.length<2)continue;
+    const now=Date.now(),gid='g'+now.toString(36)+Math.random().toString(36).slice(2,6);
+    persist('groups',{id:gid,name:p.name,price:p.price,upd:now});
+    p.codes.slice(1).forEach((c,i)=>persist('products',{id:p.id+'v'+(i+1),code:c,name:p.name+' '+(i+2),price:p.price,gid,upd:now}));
+    persist('products',{id:p.id,code:p.codes[0],name:p.name+' 1',price:p.price,gid,upd:now});
+  }
+}
+migrateCodes();
 const liveProducts=()=>Object.values(products).filter(p=>!p.del);
+const liveGroups=()=>Object.values(groups).filter(g=>!g.del).sort((a,b)=>a.name.localeCompare(b.name,'es'));
+const groupOf=p=>p&&p.gid&&groups[p.gid]&&!groups[p.gid].del?groups[p.gid]:null;
+const priceOf=p=>{const g=groupOf(p);return +(g?g.price:p.price)||0};
 const codesOf=p=>p&&p.codes&&p.codes.length?p.codes:(p&&p.code?[p.code]:[]);
 const findByCode=c=>{c=String(c).trim();return c?liveProducts().find(p=>codesOf(p).includes(c)):undefined};
 const codeMatch=(p,q)=>codesOf(p).some(c=>c.includes(q));
@@ -284,7 +312,7 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>show(b.dataset.
 // ---------- cart ----------
 function addToCart(p,q=1){
   const it=cart.find(i=>i.pid===p.id);
-  if(it)it.qty+=q;else cart.push({pid:p.id,code:p.code||'',name:p.name,price:+p.price,qty:q});
+  if(it)it.qty+=q;else cart.push({pid:p.id,code:p.code||'',name:p.name,price:priceOf(p),qty:q});
   saveCart();renderCart();
   try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}
   toast('Agregado: '+p.name);
@@ -311,7 +339,7 @@ function search(q){
 function renderResults(){
   const q=$('#q').value.trim(),r=search(q),box=$('#results');
   if(!q){box.hidden=true;return}
-  let h=r.map(p=>`<button data-id="${esc(p.id)}"><span>${esc(p.name)}</span><span class="price">${fmt(p.price)}</span></button>`).join('');
+  let h=r.map(p=>`<button data-id="${esc(p.id)}"><span>${esc(p.name)}</span><span class="price">${fmt(priceOf(p))}</span></button>`).join('');
   h+=`<button data-new="1"><span>+ Registrar “${esc(q)}” como producto nuevo</span></button>`;
   box.innerHTML=h;box.hidden=false;
 }
@@ -390,22 +418,13 @@ document.querySelectorAll('.pscan').forEach(inp=>inp.onchange=async e=>{
   if(p){pstatus('Ese código ya es de “'+p.name+'”. Puedes editarlo.','ok');openProd(p)}
   else{pstatus('Código '+code+' leído. Escribe nombre y precio.','ok');openProd(null,{code})}
 });
-let dlgCodes=[];
-function renderCodes(){
-  $('#codeList').innerHTML=dlgCodes.map((c,i)=>`<span>${esc(c)}<button type="button" data-i="${i}" aria-label="Quitar código">×</button></span>`).join('');
-}
-$('#codeList').onclick=e=>{const b=e.target.closest('button[data-i]');if(b){dlgCodes.splice(+b.dataset.i,1);renderCodes()}};
 function setDialogCode(code){
   code=String(code).trim();if(!code)return false;
-  const m=$('#dProdMsg');m.className='note';
+  const m=$('#dProdMsg');m.className='note';$('#pCode').value=code;
   const dup=findByCode(code);
   if(dup&&(!editing||dup.id!==editing.id)){m.className='status err';m.textContent='El código '+code+' ya es de “'+dup.name+'”.';return false}
-  if(dlgCodes.includes(code)){m.textContent='Ese código ya está en la lista.';return false}
-  dlgCodes.push(code);renderCodes();$('#pCode').value='';
-  m.textContent='Código '+code+' agregado.';return true;
+  m.textContent='Código '+code+' leído.';return true;
 }
-$('#pCodeAdd').onclick=()=>setDialogCode($('#pCode').value);
-$('#pCode').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();setDialogCode($('#pCode').value)}};
 $('#dScan').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
   const m=$('#dProdMsg');m.className='note';m.textContent='Leyendo código…';
@@ -415,50 +434,53 @@ $('#dScan').onchange=async e=>{
 };
 
 // ---------- product dialog ----------
-let editing=null,addAfter=false,joinCode='';
+let editing=null,addAfter=false;
+function fillGroups(sel){
+  const gs=liveGroups();
+  $('#pGroup').innerHTML='<option value="">Sin grupo (precio propio)</option>'+gs.map(g=>`<option value="${esc(g.id)}">${esc(g.name)} · ${fmt(g.price)}</option>`).join('')+'<option value="__new">+ Crear grupo nuevo…</option>';
+  $('#pGroup').value=gs.some(g=>g.id===sel)?sel:'';
+}
+let ownPrice='';
+function syncPrice(){
+  const g=groups[$('#pGroup').value],inp=$('#pPrice');
+  if(g){if(!inp.disabled)ownPrice=inp.value;inp.value=g.price;inp.disabled=true;$('#pPriceL').textContent='Precio del grupo "'+g.name+'"'}
+  else{if(inp.disabled)inp.value=ownPrice;inp.disabled=false;$('#pPriceL').textContent='Precio (MXN)'}
+}
+let groupReturn=null;
+$('#pGroup').onchange=()=>{
+  if($('#pGroup').value==='__new'){$('#pGroup').value='';syncPrice();groupReturn=g=>{fillGroups(g?g.id:'');syncPrice()};openGroup(null)}
+  else syncPrice();
+};
 function openProd(p,pre,add){
   editing=p;addAfter=!!add;pre=pre||{};
   $('#dProdT').textContent=p?'Editar producto':(pre.code?'Código nuevo':'Producto nuevo');
   $('#dProdMsg').className='note';
   $('#dProdMsg').textContent=!p&&pre.code?'Regístralo una vez y la próxima vez se agregará solo.':'';
-  dlgCodes=p?codesOf(p).slice():(pre.code?[pre.code]:[]);renderCodes();$('#pCode').value='';
-  $('#joinBox').hidden=!(!p&&pre.code&&liveProducts().length);$('#joinQ').value='';$('#joinRes').hidden=true;joinCode=pre.code||'';
+  $('#pCode').value=p?codesOf(p)[0]||'':pre.code||'';
+  fillGroups(p?p.gid||'':'');
   $('#pName').value=p?p.name:pre.name||'';
-  $('#pPrice').value=p?p.price:'';
+  $('#pPrice').value=p?(p.price??''):'';syncPrice();
   $('#pDel').hidden=!p;
   $('#pSave').textContent=add?'Guardar y agregar':'Guardar';
   $('#dProd').showModal();
   setTimeout(()=>($('#pName').value?$('#pPrice'):$('#pName')).focus(),50);
 }
 $('#pCancel').onclick=()=>$('#dProd').close();
-$('#joinQ').oninput=()=>{
-  const q=norm($('#joinQ').value).trim(),box=$('#joinRes');
-  if(!q){box.hidden=true;return}
-  const r=liveProducts().filter(p=>norm(p.name).includes(q)).slice(0,6);
-  box.innerHTML=r.length?r.map(p=>`<button type="button" data-id="${esc(p.id)}"><span>${esc(p.name)}</span><span class="price">${fmt(p.price)}</span></button>`).join(''):'<div class="empty">Sin resultados.</div>';
-  box.hidden=false;
-};
-$('#joinRes').onclick=e=>{
-  const b=e.target.closest('button[data-id]');if(!b||!joinCode)return;
-  const p=products[b.dataset.id],codes=[...codesOf(p),joinCode];
-  const np={...p,codes,code:codes[0],upd:Date.now()};
-  persist('products',np);$('#dProd').close();
-  if(addAfter)addToCart(np);
-  toast('Código agregado a '+np.name+' ('+codes.length+' códigos)');renderProds();
-};
 $('#fProd').onsubmit=e=>{
   e.preventDefault();
   const name=$('#pName').value.trim(),price=parseFloat($('#pPrice').value);
-  if($('#pCode').value.trim()&&!setDialogCode($('#pCode').value))return;
-  if(!name||!(price>=0))return;
+  const code=$('#pCode').value.trim();
+  if(code&&!setDialogCode(code))return;
+  const gid=groups[$('#pGroup').value]?$('#pGroup').value:'';
+  if(!name||(!gid&&!(price>=0)))return;
   $('#dProdMsg').className='note';
   const id=editing?editing.id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-  const codes=dlgCodes.slice();
-  const p={id,code:codes[0]||'',codes,name,price:Math.round(price*100)/100,upd:Date.now()};
+  const own=gid?(parseFloat(ownPrice)||editing&&editing.price||groups[gid].price):price;
+  const p={id,code,name,price:Math.round(own*100)/100,gid,upd:Date.now()};
   persist('products',p);
   $('#dProd').close();
   if(addAfter)addToCart(p);else toast('Producto guardado');
-  cart.forEach(i=>{if(i.pid===id){i.name=p.name;i.price=p.price;i.code=p.code}});saveCart();renderCart();
+  cart.forEach(i=>{if(i.pid===id){i.name=p.name;i.price=priceOf(p);i.code=p.code}});saveCart();renderCart();
   renderProds();
 };
 $('#pDel').onclick=async()=>{
@@ -468,10 +490,47 @@ $('#pDel').onclick=async()=>{
 };
 
 // ---------- products view ----------
+function renderGroups(){
+  const gs=liveGroups();
+  $('#groups').innerHTML=gs.length?gs.map(g=>{const n=liveProducts().filter(p=>p.gid===g.id).length;return `<button class="item" data-gid="${esc(g.id)}" style="width:100%;border-radius:0;border:0;border-top:1px solid var(--line);text-align:left;min-height:60px"><div class="t"><div class="n">${esc(g.name)}</div><div class="s">${n} producto${n===1?'':'s'}</div></div><span class="price">${fmt(g.price)}</span></button>`}).join(''):'<div class="empty">Aún no hay grupos.</div>';
+}
+let gEditing=null;
+function openGroup(g){
+  gEditing=g;
+  $('#gT').textContent=g?'Editar grupo':'Grupo nuevo';
+  $('#gName').value=g?g.name:'';$('#gPrice').value=g?g.price:'';
+  const mem=g?liveProducts().filter(p=>p.gid===g.id).map(p=>p.name):[];
+  $('#gMembers').textContent=g?(mem.length?'Productos en este grupo: '+mem.join(', '):'Este grupo aún no tiene productos. Abre un producto y elige este grupo.'):'Después, abre cada producto y elige este grupo.';
+  $('#gDel').hidden=!g;$('#dGroup').showModal();
+  setTimeout(()=>$('#gName').focus(),50);
+}
+$('#newGroup').onclick=()=>{groupReturn=null;openGroup(null)};
+$('#groups').onclick=e=>{const b=e.target.closest('[data-gid]');if(b){groupReturn=null;openGroup(groups[b.dataset.gid])}};
+$('#gCancel').onclick=()=>{$('#dGroup').close();if(groupReturn){groupReturn(null);groupReturn=null}};
+function refreshCartPrices(){cart.forEach(i=>{const p=products[i.pid];if(p&&!p.del)i.price=priceOf(p)});saveCart();renderCart()}
+$('#fGroup').onsubmit=e=>{
+  e.preventDefault();
+  const name=$('#gName').value.trim(),price=parseFloat($('#gPrice').value);
+  if(!name||!(price>=0))return;
+  const id=gEditing?gEditing.id:'g'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  const g={id,name,price:Math.round(price*100)/100,upd:Date.now()};
+  persist('groups',g);$('#dGroup').close();
+  refreshCartPrices();renderProds();
+  toast(gEditing?'Grupo guardado: los productos del grupo ahora cuestan '+fmt(g.price):'Grupo creado');
+  if(groupReturn){groupReturn(g);groupReturn=null}
+};
+$('#gDel').onclick=async()=>{
+  const g=gEditing;$('#dGroup').close();
+  if(!await confirmBox('Eliminar grupo','Los productos de “'+g.name+'” se quedan sin grupo y conservan el precio de '+fmt(g.price)+'.','Eliminar'))return;
+  const now=Date.now();
+  liveProducts().filter(p=>p.gid===g.id).forEach(p=>persist('products',{...p,gid:'',price:g.price,upd:now}));
+  persist('groups',{...g,del:true,upd:now});refreshCartPrices();renderProds();toast('Grupo eliminado');
+};
 function renderProds(){
+  renderGroups();
   const q=norm($('#pq').value);
   const list=liveProducts().filter(p=>!q||norm(p.name).includes(q)||codeMatch(p,q)).sort((a,b)=>a.name.localeCompare(b.name,'es'));
-  $('#prods').innerHTML=list.length?list.map(p=>`<button class="item" data-id="${esc(p.id)}" style="width:100%;border-radius:0;border:0;border-top:1px solid var(--line);text-align:left;min-height:60px"><div class="t"><div class="n">${esc(p.name)}</div><div class="s">${(n=>n>1?n+' códigos':n?esc(codesOf(p)[0]):'Sin código')(codesOf(p).length)}</div></div><span class="price">${fmt(p.price)}</span></button>`).join(''):`<div class="empty">${q?'Sin resultados.':'Aún no hay productos. Escanea uno en Vender o toca Nuevo.'}</div>`;
+  $('#prods').innerHTML=list.length?list.map(p=>`<button class="item" data-id="${esc(p.id)}" style="width:100%;border-radius:0;border:0;border-top:1px solid var(--line);text-align:left;min-height:60px"><div class="t"><div class="n">${esc(p.name)}</div><div class="s">${groupOf(p)?'Grupo: '+esc(groupOf(p).name)+' · ':''}${codesOf(p)[0]?esc(codesOf(p)[0]):'Sin código'}</div></div><span class="price">${fmt(priceOf(p))}</span></button>`).join(''):`<div class="empty">${q?'Sin resultados.':'Aún no hay productos. Escanea uno en Vender o toca Nuevo.'}</div>`;
 }
 $('#pq').oninput=renderProds;
 $('#newProd').onclick=()=>openProd(null);
@@ -548,8 +607,8 @@ async function connect(){
     const [d,u]=await Promise.all([claude.use('db'),claude.use('user')]);
     if(!d||!u)return;
     uid=await u.id();if(!uid)return;db=d;
-    for(const kind of ['products','sales']){
-      const local=kind==='products'?products:sales;
+    for(const kind of ['groups','products','sales']){
+      const local={products,sales,groups}[kind];
       const snap=await db.collection(path(kind)).get();
       const remote={};snap.docs.forEach(x=>{const v=x.data();if(v&&v.id)remote[v.id]=v});
       for(const id in remote){if(!local[id]||(remote[id].upd||0)>(local[id].upd||0))local[id]={...remote[id]}}
@@ -586,7 +645,7 @@ async function startLive(mode){
   if(!$('#dLive').open){stopLive();return}
   try{const tr=stream.getVideoTracks()[0],cap=tr.getCapabilities?tr.getCapabilities():{};if(cap.focusMode&&cap.focusMode.includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
   const v=$('#vid');v.srcObject=stream;await v.play().catch(()=>{});
-  liveMsg(mode==='prod'?'Apunta al código.':'Apunta al código. Puedes escanear varios seguidos.');
+  liveMsg(mode==='venta'?'Apunta al código. Puedes escanear varios seguidos.':'Apunta al código.');
   if('BarcodeDetector' in window){
     try{
       const sup=await BarcodeDetector.getSupportedFormats();
@@ -619,14 +678,14 @@ function onCode(code){
   try{navigator.vibrate&&navigator.vibrate(80)}catch(e){}
   const p=findByCode(code);
   if(liveMode==='venta'){
-    if(p){addToCart(p);liveMsg('✓ '+p.name+' '+fmt(p.price)+' · Total '+fmt(cartTotal()))}
+    if(p){addToCart(p);liveMsg('✓ '+p.name+' '+fmt(priceOf(p))+' · Total '+fmt(cartTotal()))}
     else{stopLive();status('Código '+code+' no está registrado.','err');openProd(null,{code},true)}
   }else if(liveMode==='prod'){
     stopLive();
     if(p){pstatus('Ese código ya es de “'+p.name+'”. Puedes editarlo.','ok');openProd(p)}
     else{pstatus('Código '+code+' leído. Escribe nombre y precio.','ok');openProd(null,{code})}
   }else{
-    const ok=setDialogCode(code);liveMsg(ok?'✓ Código '+code+' agregado ('+dlgCodes.length+'). Escanea otro o toca Listo.':$('#dProdMsg').textContent);
+    stopLive();setDialogCode(code);
   }
 }
 
@@ -637,7 +696,7 @@ function bkDialog(mode,text){
   $('#bkTxt').value=text||'';$('#bkGo').hidden=mode!=='imp';$('#dBk').showModal();
 }
 $('#bkCopy').onclick=async()=>{
-  const data=JSON.stringify({app:'pos',v:1,products,sales});
+  const data=JSON.stringify({app:'pos',v:2,groups,products,sales});
   try{await navigator.clipboard.writeText(data);toast('Respaldo copiado ('+liveProducts().length+' productos, '+Object.values(sales).filter(x=>!x.del).length+' ventas)')}
   catch(e){bkDialog('copy',data)}
 };
@@ -647,11 +706,11 @@ $('#bkGo').onclick=()=>{
   let d;try{d=JSON.parse($('#bkTxt').value)}catch(e){$('#bkMsg').textContent='Ese texto no es un respaldo válido.';return}
   if(!d||typeof d!=='object'||!d.products||!d.sales){$('#bkMsg').textContent='Ese texto no es un respaldo válido.';return}
   let n=0;
-  for(const [kind,local] of [['products',products],['sales',sales]]){
-    for(const id in d[kind]){const r=d[kind][id];if(!r||r.id!==id)continue;
+  for(const [kind,local] of [['groups',groups],['products',products],['sales',sales]]){
+    for(const id in (d[kind]||{})){const r=d[kind][id];if(!r||r.id!==id)continue;
       if(!local[id]||(r.upd||0)>(local[id].upd||0)){persist(kind,{...r});n++}}
   }
-  $('#dBk').close();renderHeader();renderProds();renderCart();
+  migrateCodes();$('#dBk').close();renderHeader();renderProds();refreshCartPrices();
   toast(n?'Respaldo importado: '+n+' registros nuevos o actualizados':'No había nada nuevo en el respaldo');
 };
 
