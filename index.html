@@ -615,6 +615,7 @@ $('#bkGo').onclick=()=>{
   toast(n?'Respaldo importado: '+n+' registros nuevos o actualizados':'No había nada nuevo en el respaldo');
 };
 
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 renderHeader();renderCart();renderProds();
 connect();
 }
