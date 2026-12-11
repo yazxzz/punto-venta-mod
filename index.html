@@ -90,6 +90,11 @@ dialog.live .frame::after{content:"";position:absolute;left:4%;right:4%;top:50%;
 dialog.live .lbar{position:absolute;left:0;right:0;bottom:0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px;background:linear-gradient(transparent,#000c 30%)}
 dialog.live #liveMsg{font-size:18px;font-weight:600;text-align:center;min-height:50px}
 dialog.live #liveClose{background:var(--acc);color:var(--accink);border:0;min-height:60px;font-size:19px;font-weight:800}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.chips span{display:inline-flex;align-items:center;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:2px 4px 2px 10px;font:14px ui-monospace,monospace}
+.chips button{min-height:34px;min-width:34px;padding:0;border:0;background:transparent;color:var(--bad);font-size:18px}
+#joinBox{border-top:1px solid var(--line);margin-top:16px;padding-top:4px}
+#joinRes button{width:100%;justify-content:space-between;border-radius:0;border:0;border-top:1px solid var(--line);text-align:left}
 textarea{font:13px/1.4 ui-monospace,monospace;width:100%;min-height:160px;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 </style>
 </head>
@@ -178,12 +183,18 @@ textarea{font:13px/1.4 ui-monospace,monospace;width:100%;min-height:160px;paddin
   <form id="fProd" method="dialog">
     <h3 id="dProdT">Producto nuevo</h3>
     <div class="note" id="dProdMsg" style="margin:0"></div>
-    <label class="f" for="pCode">Código de barras (opcional)</label>
-    <div class="row"><input id="pCode" inputmode="numeric" autocomplete="off"><div class="scanbox" style="margin:0;flex:none"><div class="btn" style="pointer-events:none">Escanear</div><input type="file" id="dScan" accept="image/*" capture="environment" aria-label="Escanear código"></div><button type="button" class="liveBtn" data-mode="dialog" hidden style="flex:none">Escanear</button></div>
+    <label class="f" for="pCode">Códigos de barras (puedes poner varios, por ejemplo cada sabor)</label>
+    <div class="chips" id="codeList"></div>
+    <div class="row"><input id="pCode" inputmode="numeric" autocomplete="off" placeholder="Escribe o escanea"><button type="button" id="pCodeAdd" style="flex:none">+</button><div class="scanbox" style="margin:0;flex:none"><div class="btn" style="pointer-events:none">Escanear</div><input type="file" id="dScan" accept="image/*" capture="environment" aria-label="Escanear código"></div><button type="button" class="liveBtn" data-mode="dialog" hidden style="flex:none">Escanear</button></div>
     <label class="f" for="pName">Nombre</label>
     <input id="pName" required autocomplete="off" placeholder="Ej. Victoria 1.2 L">
     <label class="f" for="pPrice">Precio (MXN)</label>
     <input id="pPrice" required type="number" inputmode="decimal" step="0.5" min="0" placeholder="0.00">
+    <div id="joinBox" hidden>
+      <label class="f" for="joinQ">¿Es otra variante de un producto que ya tienes? Agrégale este código</label>
+      <input id="joinQ" type="search" autocomplete="off" placeholder="Buscar, ej. Nex Mix">
+      <div class="list" id="joinRes" style="margin-top:6px" hidden></div>
+    </div>
     <div class="acts">
       <button type="button" id="pCancel">Cancelar</button>
       <button type="submit" class="pri" id="pSave">Guardar</button>
@@ -250,7 +261,9 @@ function persist(kind,obj){
 }
 const saveCart=()=>LS.set('pos.cart',cart);
 const liveProducts=()=>Object.values(products).filter(p=>!p.del);
-const findByCode=c=>liveProducts().find(p=>p.code&&p.code===String(c).trim());
+const codesOf=p=>p&&p.codes&&p.codes.length?p.codes:(p&&p.code?[p.code]:[]);
+const findByCode=c=>{c=String(c).trim();return c?liveProducts().find(p=>codesOf(p).includes(c)):undefined};
+const codeMatch=(p,q)=>codesOf(p).some(c=>c.includes(q));
 
 // ---------- toast ----------
 let tt,undoFn=null;
@@ -293,7 +306,7 @@ $('#clearCart').onclick=async()=>{if(!cart.length)return;const old=cart.slice();
 // ---------- search ----------
 function search(q){
   q=norm(q).trim();if(!q)return[];
-  return liveProducts().filter(p=>norm(p.name).includes(q)||(p.code||'').includes(q)).slice(0,8);
+  return liveProducts().filter(p=>norm(p.name).includes(q)||codeMatch(p,q)).slice(0,8);
 }
 function renderResults(){
   const q=$('#q').value.trim(),r=search(q),box=$('#results');
@@ -377,29 +390,39 @@ document.querySelectorAll('.pscan').forEach(inp=>inp.onchange=async e=>{
   if(p){pstatus('Ese código ya es de “'+p.name+'”. Puedes editarlo.','ok');openProd(p)}
   else{pstatus('Código '+code+' leído. Escribe nombre y precio.','ok');openProd(null,{code})}
 });
-function setDialogCode(code){
-  const m=$('#dProdMsg');$('#pCode').value=code;m.className='note';m.textContent='Código '+code+' leído.';
-  const dup=findByCode(code);
-  if(dup&&(!editing||dup.id!==editing.id)){m.className='status err';m.textContent='Ese código ya es de “'+dup.name+'”.'}
+let dlgCodes=[];
+function renderCodes(){
+  $('#codeList').innerHTML=dlgCodes.map((c,i)=>`<span>${esc(c)}<button type="button" data-i="${i}" aria-label="Quitar código">×</button></span>`).join('');
 }
+$('#codeList').onclick=e=>{const b=e.target.closest('button[data-i]');if(b){dlgCodes.splice(+b.dataset.i,1);renderCodes()}};
+function setDialogCode(code){
+  code=String(code).trim();if(!code)return false;
+  const m=$('#dProdMsg');m.className='note';
+  const dup=findByCode(code);
+  if(dup&&(!editing||dup.id!==editing.id)){m.className='status err';m.textContent='El código '+code+' ya es de “'+dup.name+'”.';return false}
+  if(dlgCodes.includes(code)){m.textContent='Ese código ya está en la lista.';return false}
+  dlgCodes.push(code);renderCodes();$('#pCode').value='';
+  m.textContent='Código '+code+' agregado.';return true;
+}
+$('#pCodeAdd').onclick=()=>setDialogCode($('#pCode').value);
+$('#pCode').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();setDialogCode($('#pCode').value)}};
 $('#dScan').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';if(!f)return;
   const m=$('#dProdMsg');m.className='note';m.textContent='Leyendo código…';
   let code=null;try{code=await decode(f)}catch(err){}
   if(!code){m.className='status err';m.textContent='No se pudo leer el código. Intenta otra foto o escríbelo.';return}
-  $('#pCode').value=code;m.textContent='Código '+code+' leído.';
-  const dup=findByCode(code);
-  if(dup&&(!editing||dup.id!==editing.id)){m.className='status err';m.textContent='Ese código ya es de “'+dup.name+'”.'}
+  setDialogCode(code);
 };
 
 // ---------- product dialog ----------
-let editing=null,addAfter=false;
+let editing=null,addAfter=false,joinCode='';
 function openProd(p,pre,add){
   editing=p;addAfter=!!add;pre=pre||{};
   $('#dProdT').textContent=p?'Editar producto':(pre.code?'Código nuevo':'Producto nuevo');
   $('#dProdMsg').className='note';
   $('#dProdMsg').textContent=!p&&pre.code?'Regístralo una vez y la próxima vez se agregará solo.':'';
-  $('#pCode').value=p?p.code||'':pre.code||'';
+  dlgCodes=p?codesOf(p).slice():(pre.code?[pre.code]:[]);renderCodes();$('#pCode').value='';
+  $('#joinBox').hidden=!(!p&&pre.code&&liveProducts().length);$('#joinQ').value='';$('#joinRes').hidden=true;joinCode=pre.code||'';
   $('#pName').value=p?p.name:pre.name||'';
   $('#pPrice').value=p?p.price:'';
   $('#pDel').hidden=!p;
@@ -408,15 +431,30 @@ function openProd(p,pre,add){
   setTimeout(()=>($('#pName').value?$('#pPrice'):$('#pName')).focus(),50);
 }
 $('#pCancel').onclick=()=>$('#dProd').close();
+$('#joinQ').oninput=()=>{
+  const q=norm($('#joinQ').value).trim(),box=$('#joinRes');
+  if(!q){box.hidden=true;return}
+  const r=liveProducts().filter(p=>norm(p.name).includes(q)).slice(0,6);
+  box.innerHTML=r.length?r.map(p=>`<button type="button" data-id="${esc(p.id)}"><span>${esc(p.name)}</span><span class="price">${fmt(p.price)}</span></button>`).join(''):'<div class="empty">Sin resultados.</div>';
+  box.hidden=false;
+};
+$('#joinRes').onclick=e=>{
+  const b=e.target.closest('button[data-id]');if(!b||!joinCode)return;
+  const p=products[b.dataset.id],codes=[...codesOf(p),joinCode];
+  const np={...p,codes,code:codes[0],upd:Date.now()};
+  persist('products',np);$('#dProd').close();
+  if(addAfter)addToCart(np);
+  toast('Código agregado a '+np.name+' ('+codes.length+' códigos)');renderProds();
+};
 $('#fProd').onsubmit=e=>{
   e.preventDefault();
-  const code=$('#pCode').value.trim(),name=$('#pName').value.trim(),price=parseFloat($('#pPrice').value);
+  const name=$('#pName').value.trim(),price=parseFloat($('#pPrice').value);
+  if($('#pCode').value.trim()&&!setDialogCode($('#pCode').value))return;
   if(!name||!(price>=0))return;
-  const dup=code&&findByCode(code);
-  if(dup&&(!editing||dup.id!==editing.id)){$('#dProdMsg').textContent='Ese código ya es de “'+dup.name+'”.';$('#dProdMsg').className='status err';return}
   $('#dProdMsg').className='note';
   const id=editing?editing.id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-  const p={id,code,name,price:Math.round(price*100)/100,upd:Date.now()};
+  const codes=dlgCodes.slice();
+  const p={id,code:codes[0]||'',codes,name,price:Math.round(price*100)/100,upd:Date.now()};
   persist('products',p);
   $('#dProd').close();
   if(addAfter)addToCart(p);else toast('Producto guardado');
@@ -432,8 +470,8 @@ $('#pDel').onclick=async()=>{
 // ---------- products view ----------
 function renderProds(){
   const q=norm($('#pq').value);
-  const list=liveProducts().filter(p=>!q||norm(p.name).includes(q)||(p.code||'').includes(q)).sort((a,b)=>a.name.localeCompare(b.name,'es'));
-  $('#prods').innerHTML=list.length?list.map(p=>`<button class="item" data-id="${esc(p.id)}" style="width:100%;border-radius:0;border:0;border-top:1px solid var(--line);text-align:left;min-height:60px"><div class="t"><div class="n">${esc(p.name)}</div><div class="s">${p.code?esc(p.code):'Sin código'}</div></div><span class="price">${fmt(p.price)}</span></button>`).join(''):`<div class="empty">${q?'Sin resultados.':'Aún no hay productos. Escanea uno en Vender o toca Nuevo.'}</div>`;
+  const list=liveProducts().filter(p=>!q||norm(p.name).includes(q)||codeMatch(p,q)).sort((a,b)=>a.name.localeCompare(b.name,'es'));
+  $('#prods').innerHTML=list.length?list.map(p=>`<button class="item" data-id="${esc(p.id)}" style="width:100%;border-radius:0;border:0;border-top:1px solid var(--line);text-align:left;min-height:60px"><div class="t"><div class="n">${esc(p.name)}</div><div class="s">${(n=>n>1?n+' códigos':n?esc(codesOf(p)[0]):'Sin código')(codesOf(p).length)}</div></div><span class="price">${fmt(p.price)}</span></button>`).join(''):`<div class="empty">${q?'Sin resultados.':'Aún no hay productos. Escanea uno en Vender o toca Nuevo.'}</div>`;
 }
 $('#pq').oninput=renderProds;
 $('#newProd').onclick=()=>openProd(null);
@@ -548,7 +586,7 @@ async function startLive(mode){
   if(!$('#dLive').open){stopLive();return}
   try{const tr=stream.getVideoTracks()[0],cap=tr.getCapabilities?tr.getCapabilities():{};if(cap.focusMode&&cap.focusMode.includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
   const v=$('#vid');v.srcObject=stream;await v.play().catch(()=>{});
-  liveMsg(mode==='venta'?'Apunta al código. Puedes escanear varios seguidos.':'Apunta al código.');
+  liveMsg(mode==='prod'?'Apunta al código.':'Apunta al código. Puedes escanear varios seguidos.');
   if('BarcodeDetector' in window){
     try{
       const sup=await BarcodeDetector.getSupportedFormats();
@@ -587,7 +625,9 @@ function onCode(code){
     stopLive();
     if(p){pstatus('Ese código ya es de “'+p.name+'”. Puedes editarlo.','ok');openProd(p)}
     else{pstatus('Código '+code+' leído. Escribe nombre y precio.','ok');openProd(null,{code})}
-  }else{stopLive();setDialogCode(code)}
+  }else{
+    const ok=setDialogCode(code);liveMsg(ok?'✓ Código '+code+' agregado ('+dlgCodes.length+'). Escanea otro o toca Listo.':$('#dProdMsg').textContent);
+  }
 }
 
 // ---------- backup ----------
