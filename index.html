@@ -163,6 +163,9 @@ textarea{font:13px/1.4 ui-monospace,monospace;width:100%;min-height:160px;paddin
     <div class="scanbox" style="margin:0"><div class="btn" style="pointer-events:none;width:100%;min-height:56px">Foto o cámara</div><input type="file" class="pscan" accept="image/*" aria-label="Elegir foto del código para registrar producto"></div>
   </div>
   <div class="status" id="pStatus">Escanea un código para registrar un producto nuevo o editar uno existente.</div>
+  <div class="row" style="margin:14px 0 10px;align-items:baseline"><h2 style="margin:0">Promociones</h2><button id="newPromo" style="flex:none">Nueva promoción</button></div>
+  <p class="note" style="margin:0 2px 10px">Por ejemplo "Cartón 24 cervezas" a $420. Al vender, búscala por su nombre y se agrega al ticket con ese precio.</p>
+  <div class="list" id="promos"></div>
   <div class="row" style="margin:14px 0 10px;align-items:baseline"><h2 style="margin:0">Grupos</h2><button id="newGroup" style="flex:none">Nuevo grupo</button></div>
   <p class="note" style="margin:0 2px 10px">Un grupo tiene un nombre y un precio, por ejemplo "Nex Mix 350 ml" a $35. Los productos que metas al grupo usan su precio.</p>
   <div class="list" id="groups"></div>
@@ -189,12 +192,12 @@ textarea{font:13px/1.4 ui-monospace,monospace;width:100%;min-height:160px;paddin
   <form id="fProd" method="dialog">
     <h3 id="dProdT">Producto nuevo</h3>
     <div class="note" id="dProdMsg" style="margin:0"></div>
-    <label class="f" for="pCode">Código de barras (opcional)</label>
-    <div class="row"><input id="pCode" inputmode="numeric" autocomplete="off" placeholder="Escribe o escanea"><div class="scanbox" style="margin:0;flex:none"><div class="btn" style="pointer-events:none">Escanear</div><input type="file" id="dScan" accept="image/*" capture="environment" aria-label="Escanear código"></div><button type="button" class="liveBtn" data-mode="dialog" hidden style="flex:none">Escanear</button></div>
+    <div id="pCodeBox"><label class="f" for="pCode">Código de barras (opcional)</label>
+    <div class="row"><input id="pCode" inputmode="numeric" autocomplete="off" placeholder="Escribe o escanea"><div class="scanbox" style="margin:0;flex:none"><div class="btn" style="pointer-events:none">Escanear</div><input type="file" id="dScan" accept="image/*" capture="environment" aria-label="Escanear código"></div><button type="button" class="liveBtn" data-mode="dialog" hidden style="flex:none">Escanear</button></div></div>
     <label class="f" for="pName">Nombre</label>
     <input id="pName" required autocomplete="off" placeholder="Ej. Victoria 1.2 L">
-    <label class="f" for="pGroup">Grupo</label>
-    <select id="pGroup"></select>
+    <div id="pGroupBox"><label class="f" for="pGroup">Grupo</label>
+    <select id="pGroup"></select></div>
     <label class="f" for="pPrice" id="pPriceL">Precio (MXN)</label>
     <input id="pPrice" required type="number" inputmode="decimal" step="0.5" min="0" placeholder="0.00">
     <div class="acts">
@@ -339,7 +342,7 @@ function search(q){
 function renderResults(){
   const q=$('#q').value.trim(),r=search(q),box=$('#results');
   if(!q){box.hidden=true;return}
-  let h=r.map(p=>`<button data-id="${esc(p.id)}"><span>${esc(p.name)}</span><span class="price">${fmt(priceOf(p))}</span></button>`).join('');
+  let h=r.map(p=>`<button data-id="${esc(p.id)}"><span>${p.promo?'Promo: ':''}${esc(p.name)}</span><span class="price">${fmt(priceOf(p))}</span></button>`).join('');
   h+=`<button data-new="1"><span>+ Registrar “${esc(q)}” como producto nuevo</span></button>`;
   box.innerHTML=h;box.hidden=false;
 }
@@ -434,7 +437,7 @@ $('#dScan').onchange=async e=>{
 };
 
 // ---------- product dialog ----------
-let editing=null,addAfter=false;
+let editing=null,addAfter=false,promoMode=false;
 function fillGroups(sel){
   const gs=liveGroups();
   $('#pGroup').innerHTML='<option value="">Sin grupo (precio propio)</option>'+gs.map(g=>`<option value="${esc(g.id)}">${esc(g.name)} · ${fmt(g.price)}</option>`).join('')+'<option value="__new">+ Crear grupo nuevo…</option>';
@@ -453,14 +456,17 @@ $('#pGroup').onchange=()=>{
 };
 function openProd(p,pre,add){
   editing=p;addAfter=!!add;pre=pre||{};
-  $('#dProdT').textContent=p?'Editar producto':(pre.code?'Código nuevo':'Producto nuevo');
+  promoMode=p?!!p.promo:!!pre.promo;
+  $('#pCodeBox').hidden=promoMode;$('#pGroupBox').hidden=promoMode;
+  $('#pName').placeholder=promoMode?'Ej. Cartón 24 cervezas':'Ej. Victoria 1.2 L';
+  $('#dProdT').textContent=promoMode?(p?'Editar promoción':'Promoción nueva'):p?'Editar producto':(pre.code?'Código nuevo':'Producto nuevo');
   $('#dProdMsg').className='note';
   $('#dProdMsg').textContent=!p&&pre.code?'Regístralo una vez y la próxima vez se agregará solo.':'';
   $('#pCode').value=p?codesOf(p)[0]||'':pre.code||'';
   fillGroups(p?p.gid||'':'');
   $('#pName').value=p?p.name:pre.name||'';
   $('#pPrice').value=p?(p.price??''):'';syncPrice();
-  $('#pDel').hidden=!p;
+  $('#pDel').hidden=!p;$('#pDel').textContent=promoMode?'Eliminar promoción':'Eliminar producto';
   $('#pSave').textContent=add?'Guardar y agregar':'Guardar';
   $('#dProd').showModal();
   setTimeout(()=>($('#pName').value?$('#pPrice'):$('#pName')).focus(),50);
@@ -469,23 +475,23 @@ $('#pCancel').onclick=()=>$('#dProd').close();
 $('#fProd').onsubmit=e=>{
   e.preventDefault();
   const name=$('#pName').value.trim(),price=parseFloat($('#pPrice').value);
-  const code=$('#pCode').value.trim();
+  const code=promoMode?'':$('#pCode').value.trim();
   if(code&&!setDialogCode(code))return;
-  const gid=groups[$('#pGroup').value]?$('#pGroup').value:'';
+  const gid=!promoMode&&groups[$('#pGroup').value]?$('#pGroup').value:'';
   if(!name||(!gid&&!(price>=0)))return;
   $('#dProdMsg').className='note';
   const id=editing?editing.id:'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
   const own=gid?(parseFloat(ownPrice)||editing&&editing.price||groups[gid].price):price;
-  const p={id,code,name,price:Math.round(own*100)/100,gid,upd:Date.now()};
+  const p={id,code,name,price:Math.round(own*100)/100,gid,upd:Date.now()};if(promoMode)p.promo=true;
   persist('products',p);
   $('#dProd').close();
-  if(addAfter)addToCart(p);else toast('Producto guardado');
+  if(addAfter)addToCart(p);else toast(promoMode?'Promoción guardada':'Producto guardado');
   cart.forEach(i=>{if(i.pid===id){i.name=p.name;i.price=priceOf(p);i.code=p.code}});saveCart();renderCart();
   renderProds();
 };
 $('#pDel').onclick=async()=>{
   const p=editing;$('#dProd').close();
-  if(!await confirmBox('Eliminar producto','Se quitará “'+p.name+'” del catálogo. Las ventas ya registradas no cambian.','Eliminar'))return;
+  if(!await confirmBox(p.promo?'Eliminar promoción':'Eliminar producto','Se quitará “'+p.name+'” del catálogo. Las ventas ya registradas no cambian.','Eliminar'))return;
   persist('products',{...p,del:true,upd:Date.now()});renderProds();toast('Producto eliminado',()=>{persist('products',{...p,del:false,upd:Date.now()});renderProds()});
 };
 
@@ -529,11 +535,15 @@ $('#gDel').onclick=async()=>{
 function renderProds(){
   renderGroups();
   const q=norm($('#pq').value);
-  const list=liveProducts().filter(p=>!q||norm(p.name).includes(q)||codeMatch(p,q)).sort((a,b)=>a.name.localeCompare(b.name,'es'));
+  const promos=liveProducts().filter(p=>p.promo).sort((a,b)=>a.name.localeCompare(b.name,'es'));
+  $('#promos').innerHTML=promos.length?promos.map(p=>`<button class="item" data-id="${esc(p.id)}" style="width:100%;border-radius:0;border:0;border-top:1px solid var(--line);text-align:left;min-height:60px"><div class="t"><div class="n">${esc(p.name)}</div></div><span class="price">${fmt(p.price)}</span></button>`).join(''):'<div class="empty">Aún no hay promociones.</div>';
+  const list=liveProducts().filter(p=>!p.promo).filter(p=>!q||norm(p.name).includes(q)||codeMatch(p,q)).sort((a,b)=>a.name.localeCompare(b.name,'es'));
   $('#prods').innerHTML=list.length?list.map(p=>`<button class="item" data-id="${esc(p.id)}" style="width:100%;border-radius:0;border:0;border-top:1px solid var(--line);text-align:left;min-height:60px"><div class="t"><div class="n">${esc(p.name)}</div><div class="s">${groupOf(p)?'Grupo: '+esc(groupOf(p).name)+' · ':''}${codesOf(p)[0]?esc(codesOf(p)[0]):'Sin código'}</div></div><span class="price">${fmt(priceOf(p))}</span></button>`).join(''):`<div class="empty">${q?'Sin resultados.':'Aún no hay productos. Escanea uno en Vender o toca Nuevo.'}</div>`;
 }
 $('#pq').oninput=renderProds;
 $('#newProd').onclick=()=>openProd(null);
+$('#newPromo').onclick=()=>openProd(null,{promo:true});
+$('#promos').onclick=e=>{const b=e.target.closest('[data-id]');if(b)openProd(products[b.dataset.id])};
 $('#prods').onclick=e=>{const b=e.target.closest('[data-id]');if(b)openProd(products[b.dataset.id])};
 
 // ---------- pay ----------
